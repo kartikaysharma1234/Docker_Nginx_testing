@@ -1,0 +1,7 @@
+{
+  "serviceName": "mini-expense-tracker-backend",
+  "domain": "expense",
+  "apiPrefix": "/api",
+  "architecture": "controller-service-repository-schema"
+}
+
