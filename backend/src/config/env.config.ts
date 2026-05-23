@@ -13,9 +13,10 @@ export const env = {
   CORS_ORIGIN: getEnv('CORS_ORIGIN', '*'),
   AUTH_ENABLED: getBooleanEnv('AUTH_ENABLED', false),
   API_KEY: getEnv('API_KEY', ''),
-  REQUEST_LOG_BODY: getBooleanEnv('REQUEST_LOG_BODY', false)
+  REQUEST_LOG_BODY: getBooleanEnv('REQUEST_LOG_BODY', false),
+  JWT_SECRET: getEnv('JWT_SECRET', 'change-this-secret-before-production'),
+  JWT_EXPIRES_IN: getEnv('JWT_EXPIRES_IN', '1d')
 } as const;
 
 export const isProduction = env.NODE_ENV === 'production';
 export const isDevelopment = env.NODE_ENV === 'development';
-

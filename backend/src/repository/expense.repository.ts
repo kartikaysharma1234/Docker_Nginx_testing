@@ -1,5 +1,6 @@
-import type { FilterQuery, SortOrder } from 'mongoose';
+import { Types, type FilterQuery, type SortOrder } from 'mongoose';
 
+import type { UserRole } from '../constants/auth.constant';
 import type { ExpenseSortField, SortOrderValue } from '../constants/expense.constant';
 import type { PaymentMethod } from '../constants/payment.constant';
 import {
@@ -24,6 +25,11 @@ export interface ExpenseFilters {
   paymentMethod?: PaymentMethod;
   search?: string;
   to?: Date;
+}
+
+export interface ExpenseAccessScope {
+  role: UserRole;
+  userId: string;
 }
 
 export interface ExpenseSortOptions {
@@ -60,15 +66,21 @@ class ExpenseRepository {
     return ExpenseModel.create(payload);
   }
 
-  public async findById(id: string): Promise<ExpenseLeanDocument | null> {
-    return ExpenseModel.findById(id).lean<ExpenseLeanDocument>().exec();
+  public async findById(
+    id: string,
+    scope: ExpenseAccessScope
+  ): Promise<ExpenseLeanDocument | null> {
+    return ExpenseModel.findOne(this.withAccessScope({ _id: id }, scope))
+      .lean<ExpenseLeanDocument>()
+      .exec();
   }
 
   public async updateById(
     id: string,
-    payload: UpdateExpensePayload
+    payload: UpdateExpensePayload,
+    scope: ExpenseAccessScope
   ): Promise<ExpenseLeanDocument | null> {
-    return ExpenseModel.findByIdAndUpdate(id, payload, {
+    return ExpenseModel.findOneAndUpdate(this.withAccessScope({ _id: id }, scope), payload, {
       context: 'query',
       new: true,
       runValidators: true
@@ -77,16 +89,25 @@ class ExpenseRepository {
       .exec();
   }
 
-  public async deleteById(id: string): Promise<ExpenseLeanDocument | null> {
-    return ExpenseModel.findByIdAndDelete(id).lean<ExpenseLeanDocument>().exec();
+  public async deleteById(
+    id: string,
+    scope: ExpenseAccessScope
+  ): Promise<ExpenseLeanDocument | null> {
+    return ExpenseModel.findOneAndDelete(this.withAccessScope({ _id: id }, scope))
+      .lean<ExpenseLeanDocument>()
+      .exec();
   }
 
   public async findAll(
     filters: ExpenseFilters,
     pagination: PaginationOptions,
-    sort: ExpenseSortOptions
+    sort: ExpenseSortOptions,
+    scope: ExpenseAccessScope
   ): Promise<ExpenseListResult> {
-    const match = buildExpenseMatch(filters) as FilterQuery<ExpenseRecord>;
+    const match = this.withAccessScope(
+      buildExpenseMatch(filters) as FilterQuery<ExpenseRecord>,
+      scope
+    );
     const sortQuery: Record<string, SortOrder> = {
       [sort.sortBy]: sort.sortOrder === 'asc' ? 1 : -1,
       _id: -1
@@ -108,18 +129,27 @@ class ExpenseRepository {
     };
   }
 
-  public async getMonthlySummary(filters: ExpenseFilters): Promise<MonthlySummaryRecord[]> {
-    const match = buildExpenseMatch(filters);
+  public async getMonthlySummary(
+    filters: ExpenseFilters,
+    scope: ExpenseAccessScope
+  ): Promise<MonthlySummaryRecord[]> {
+    const match = this.withAccessScope(buildExpenseMatch(filters), scope);
     return ExpenseModel.aggregate<MonthlySummaryRecord>(buildMonthlySummaryPipeline(match)).exec();
   }
 
-  public async getCategorySummary(filters: ExpenseFilters): Promise<CategorySummaryRecord[]> {
-    const match = buildExpenseMatch(filters);
+  public async getCategorySummary(
+    filters: ExpenseFilters,
+    scope: ExpenseAccessScope
+  ): Promise<CategorySummaryRecord[]> {
+    const match = this.withAccessScope(buildExpenseMatch(filters), scope);
     return ExpenseModel.aggregate<CategorySummaryRecord>(buildCategorySummaryPipeline(match)).exec();
   }
 
-  public async getTotalSummary(filters: ExpenseFilters): Promise<TotalSummaryRecord | null> {
-    const match = buildExpenseMatch(filters);
+  public async getTotalSummary(
+    filters: ExpenseFilters,
+    scope: ExpenseAccessScope
+  ): Promise<TotalSummaryRecord | null> {
+    const match = this.withAccessScope(buildExpenseMatch(filters), scope);
     const [summary] = await ExpenseModel.aggregate<TotalSummaryRecord>(
       buildTotalSummaryPipeline(match)
     ).exec();
@@ -127,14 +157,27 @@ class ExpenseRepository {
     return summary ?? null;
   }
 
-  public async getRecent(limit: number): Promise<ExpenseLeanDocument[]> {
-    return ExpenseModel.find()
+  public async getRecent(limit: number, scope: ExpenseAccessScope): Promise<ExpenseLeanDocument[]> {
+    return ExpenseModel.find(this.withAccessScope({}, scope))
       .sort({ expenseDate: -1, createdAt: -1, _id: -1 })
       .limit(limit)
       .lean<ExpenseLeanDocument[]>()
       .exec();
   }
+
+  private withAccessScope<T extends Record<string, unknown>>(
+    match: T,
+    scope: ExpenseAccessScope
+  ): T & { createdBy?: Types.ObjectId } {
+    if (scope.role === 'admin') {
+      return match;
+    }
+
+    return {
+      ...match,
+      createdBy: new Types.ObjectId(scope.userId)
+    };
+  }
 }
 
 export const expenseRepository = new ExpenseRepository();
-

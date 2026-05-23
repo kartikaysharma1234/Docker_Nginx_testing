@@ -13,6 +13,12 @@ export const RESPONSE_MESSAGES = {
   VALIDATION_FAILED: 'Validation failed',
   ROUTE_NOT_FOUND: 'Route not found',
   INTERNAL_SERVER_ERROR: 'Internal server error',
-  UNAUTHORIZED: 'Unauthorized request'
+  UNAUTHORIZED: 'Unauthorized request',
+  FORBIDDEN: 'Forbidden request',
+  SIGNUP_SUCCESS: 'Account created successfully',
+  LOGIN_SUCCESS: 'Login successful',
+  PROFILE_FETCHED: 'Profile fetched successfully',
+  EMAIL_ALREADY_EXISTS: 'Email already exists',
+  INVALID_CREDENTIALS: 'Invalid email or password',
+  ACCOUNT_INACTIVE: 'Account is inactive'
 } as const;
-

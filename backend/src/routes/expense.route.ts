@@ -1,7 +1,7 @@
 import { Router } from 'express';
 
 import { expenseController } from '../controllers/expense.controller';
-import { authMiddleware } from '../middleware/auth.middleware';
+import { authMiddleware, authorizeRoles } from '../middleware/auth.middleware';
 import { validate } from '../middlewares/validate.middleware';
 import {
   createExpenseBodySchema,
@@ -15,6 +15,7 @@ import {
 const expenseRouter = Router();
 
 expenseRouter.use(authMiddleware);
+expenseRouter.use(authorizeRoles('user', 'admin'));
 
 expenseRouter.get(
   '/summary/monthly',
@@ -56,4 +57,3 @@ expenseRouter.delete(
 );
 
 export { expenseRouter };
-

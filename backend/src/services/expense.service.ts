@@ -1,3 +1,5 @@
+import { Types } from 'mongoose';
+
 import type { ExpenseSortField, SortOrderValue } from '../constants/expense.constant';
 import { EXPENSE_DEFAULTS } from '../constants/expense.constant';
 import type { PaymentMethod } from '../constants/payment.constant';
@@ -18,6 +20,7 @@ import type {
   ExpenseLeanDocument,
   UpdateExpensePayload
 } from '../repository/schemas/expense.schema';
+import type { AuthUserContext } from '../types/auth.types';
 import { ApiError, isValidObjectId, normalizeString } from '../utils/common';
 import { formatMonthLabel } from '../utils/format-date-db';
 
@@ -82,15 +85,26 @@ const toExpenseResponse = (expense: ExpenseDocument | ExpenseLeanDocument): Expe
 };
 
 class ExpenseService {
-  public async createExpense(payload: CreateExpensePayload): Promise<ExpenseResponse> {
-    const expense = await expenseRepository.create(this.normalizeCreatePayload(payload));
+  public async createExpense(
+    payload: Omit<CreateExpensePayload, 'createdBy'>,
+    actor: AuthUserContext
+  ): Promise<ExpenseResponse> {
+    const expense = await expenseRepository.create(this.normalizeCreatePayload(payload, actor));
     return toExpenseResponse(expense);
   }
 
-  public async updateExpense(id: string, payload: UpdateExpensePayload): Promise<ExpenseResponse> {
+  public async updateExpense(
+    id: string,
+    payload: UpdateExpensePayload,
+    actor: AuthUserContext
+  ): Promise<ExpenseResponse> {
     this.ensureValidExpenseId(id);
 
-    const expense = await expenseRepository.updateById(id, this.normalizeUpdatePayload(payload));
+    const expense = await expenseRepository.updateById(
+      id,
+      this.normalizeUpdatePayload(payload),
+      this.toAccessScope(actor)
+    );
 
     if (!expense) {
       throw new ApiError(HTTP_STATUS.NOT_FOUND, RESPONSE_MESSAGES.EXPENSE_NOT_FOUND);
@@ -99,10 +113,10 @@ class ExpenseService {
     return toExpenseResponse(expense);
   }
 
-  public async deleteExpense(id: string): Promise<ExpenseResponse> {
+  public async deleteExpense(id: string, actor: AuthUserContext): Promise<ExpenseResponse> {
     this.ensureValidExpenseId(id);
 
-    const expense = await expenseRepository.deleteById(id);
+    const expense = await expenseRepository.deleteById(id, this.toAccessScope(actor));
 
     if (!expense) {
       throw new ApiError(HTTP_STATUS.NOT_FOUND, RESPONSE_MESSAGES.EXPENSE_NOT_FOUND);
@@ -111,10 +125,10 @@ class ExpenseService {
     return toExpenseResponse(expense);
   }
 
-  public async getExpenseById(id: string): Promise<ExpenseResponse> {
+  public async getExpenseById(id: string, actor: AuthUserContext): Promise<ExpenseResponse> {
     this.ensureValidExpenseId(id);
 
-    const expense = await expenseRepository.findById(id);
+    const expense = await expenseRepository.findById(id, this.toAccessScope(actor));
 
     if (!expense) {
       throw new ApiError(HTTP_STATUS.NOT_FOUND, RESPONSE_MESSAGES.EXPENSE_NOT_FOUND);
@@ -123,7 +137,10 @@ class ExpenseService {
     return toExpenseResponse(expense);
   }
 
-  public async getExpenses(query: ExpenseQueryOptions): Promise<ExpenseListServiceResult> {
+  public async getExpenses(
+    query: ExpenseQueryOptions,
+    actor: AuthUserContext
+  ): Promise<ExpenseListServiceResult> {
     const filters = this.buildFilters(query);
     const pagination = getPaginationOptions(query.page, query.limit);
     const sort: ExpenseSortOptions = {
@@ -131,7 +148,7 @@ class ExpenseService {
       sortOrder: query.sortOrder ?? 'desc'
     };
 
-    const result = await expenseRepository.findAll(filters, pagination, sort);
+    const result = await expenseRepository.findAll(filters, pagination, sort, this.toAccessScope(actor));
 
     return {
       expenses: result.expenses.map(toExpenseResponse),
@@ -141,9 +158,12 @@ class ExpenseService {
     };
   }
 
-  public async getMonthlySummary(query: SummaryQueryOptions): Promise<MonthlySummaryResponse[]> {
+  public async getMonthlySummary(
+    query: SummaryQueryOptions,
+    actor: AuthUserContext
+  ): Promise<MonthlySummaryResponse[]> {
     const filters = this.buildFilters(query);
-    const summaries = await expenseRepository.getMonthlySummary(filters);
+    const summaries = await expenseRepository.getMonthlySummary(filters, this.toAccessScope(actor));
 
     return summaries.map((summary) => ({
       ...summary,
@@ -151,12 +171,21 @@ class ExpenseService {
     }));
   }
 
-  public async getCategorySummary(query: SummaryQueryOptions): Promise<CategorySummaryRecord[]> {
-    return expenseRepository.getCategorySummary(this.buildFilters(query));
+  public async getCategorySummary(
+    query: SummaryQueryOptions,
+    actor: AuthUserContext
+  ): Promise<CategorySummaryRecord[]> {
+    return expenseRepository.getCategorySummary(this.buildFilters(query), this.toAccessScope(actor));
   }
 
-  public async getTotalSummary(query: SummaryQueryOptions): Promise<TotalSummaryRecord> {
-    const summary = await expenseRepository.getTotalSummary(this.buildFilters(query));
+  public async getTotalSummary(
+    query: SummaryQueryOptions,
+    actor: AuthUserContext
+  ): Promise<TotalSummaryRecord> {
+    const summary = await expenseRepository.getTotalSummary(
+      this.buildFilters(query),
+      this.toAccessScope(actor)
+    );
 
     return (
       summary ?? {
@@ -167,12 +196,15 @@ class ExpenseService {
     );
   }
 
-  public async getRecentExpenses(query: RecentExpenseOptions): Promise<ExpenseResponse[]> {
+  public async getRecentExpenses(
+    query: RecentExpenseOptions,
+    actor: AuthUserContext
+  ): Promise<ExpenseResponse[]> {
     const limit = Math.min(
       query.limit ?? EXPENSE_DEFAULTS.RECENT_LIMIT,
       EXPENSE_DEFAULTS.MAX_RECENT_LIMIT
     );
-    const expenses = await expenseRepository.getRecent(limit);
+    const expenses = await expenseRepository.getRecent(limit, this.toAccessScope(actor));
 
     return expenses.map(toExpenseResponse);
   }
@@ -209,11 +241,26 @@ class ExpenseService {
     }
   }
 
-  private normalizeCreatePayload(payload: CreateExpensePayload): CreateExpensePayload {
+  private toAccessScope(actor: AuthUserContext) {
+    if (!isValidObjectId(actor.userId)) {
+      throw new ApiError(HTTP_STATUS.UNAUTHORIZED, RESPONSE_MESSAGES.UNAUTHORIZED);
+    }
+
+    return {
+      userId: actor.userId,
+      role: actor.role
+    };
+  }
+
+  private normalizeCreatePayload(
+    payload: Omit<CreateExpensePayload, 'createdBy'>,
+    actor: AuthUserContext
+  ): CreateExpensePayload {
     return {
       title: normalizeString(payload.title),
       amount: payload.amount,
       category: normalizeString(payload.category),
+      createdBy: new Types.ObjectId(actor.userId),
       note: payload.note === undefined ? undefined : normalizeString(payload.note),
       paymentMethod: payload.paymentMethod,
       expenseDate: new Date(payload.expenseDate)

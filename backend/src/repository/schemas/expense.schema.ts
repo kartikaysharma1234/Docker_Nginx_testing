@@ -6,6 +6,7 @@ import { PAYMENT_METHODS, type PaymentMethod } from '../../constants/payment.con
 export interface ExpenseBase {
   amount: number;
   category: string;
+  createdBy: Types.ObjectId;
   expenseDate: Date;
   note?: string;
   paymentMethod: PaymentMethod;
@@ -44,6 +45,11 @@ const expenseSchema = new Schema<ExpenseRecord>(
       trim: true,
       maxlength: 50
     },
+    createdBy: {
+      type: Schema.Types.ObjectId,
+      ref: 'User',
+      required: true
+    },
     note: {
       type: String,
       trim: true,
@@ -70,5 +76,6 @@ expenseSchema.index({ title: 1 }, { name: 'idx_expense_title' });
 expenseSchema.index({ category: 1 }, { name: 'idx_expense_category' });
 expenseSchema.index({ expenseDate: -1 }, { name: 'idx_expense_date' });
 expenseSchema.index({ paymentMethod: 1 }, { name: 'idx_expense_payment_method' });
+expenseSchema.index({ createdBy: 1, expenseDate: -1 }, { name: 'idx_expense_owner_date' });
 
 export const ExpenseModel = model<ExpenseRecord>('Expense', expenseSchema);
